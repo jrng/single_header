@@ -62,6 +62,14 @@ typedef enum
     SH_HTTP_REQUEST_METHOD_PATCH   = 8,
 } ShHttpRequestMethod;
 
+typedef enum
+{
+    SH_HTTP_PARSE_RESULT_COMPLETE          = 0,
+    SH_HTTP_PARSE_RESULT_HEADER_INCOMPLETE = 1,
+    SH_HTTP_PARSE_RESULT_BODY_INCOMPLETE   = 2,
+    SH_HTTP_PARSE_RESULT_INVALID           = 3,
+} ShHttpParseResult;
+
 typedef struct
 {
     ShString name;
@@ -119,7 +127,7 @@ SH_HTTP_SERVER_DEF bool sh_http_server_create(ShHttpServer *http_server, ShAlloc
 
 SH_HTTP_SERVER_DEF void sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_server, int32_t timeout_in_ms);
 
-SH_HTTP_SERVER_DEF bool sh_http_parse_request(ShHttpRequest *request, ShString request_string);
+SH_HTTP_SERVER_DEF ShHttpParseResult sh_http_parse_request(ShHttpRequest *request, ShString request_string, usize *request_size);
 
 // Stops and destroys the http server.
 SH_HTTP_SERVER_DEF void sh_http_server_destroy(ShHttpServer *http_server);
@@ -319,7 +327,7 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
             {
                 sh_arena_clear(&client->arena);
 
-                bool has_request = true;
+                bool handle_input_data = true;
 
                 for (;;)
                 {
@@ -329,7 +337,7 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
                     {
                         if (errno != EAGAIN)
                         {
-                            has_request = false;
+                            handle_input_data = false;
                         }
 
                         break;
@@ -338,7 +346,7 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
                     {
                         close(client->socket);
                         *sh_array_append(clients_to_delete) = i;
-                        has_request = false;
+                        handle_input_data = false;
 
                         break;
                     }
@@ -348,7 +356,7 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
                     }
                 }
 
-                if (has_request)
+                if (handle_input_data)
                 {
                     ShAllocator allocator = sh_arena_get_allocator(&client->arena);
 
@@ -359,119 +367,209 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
                     request.header_fields = NULL;
                     sh_array_init(request.header_fields, 16, allocator);
 
-                    if (sh_http_parse_request(&request, client->input_buffer))
+                    usize request_size = 0;
+
+                    // TODO: This only ever handles one request. What if there was another request already read?
+                    // We would not parse it as we are not getting new data the next time through this routine.
+
+                    switch (sh_http_parse_request(&request, client->input_buffer, &request_size))
                     {
-                        if (request.protocol_version == SH_HTTP_PROTOCOL_VERSION_1_1)
+                        case SH_HTTP_PARSE_RESULT_COMPLETE:
                         {
-                            client->close_connection = false;
-                        }
-                        else if (request.protocol_version == SH_HTTP_PROTOCOL_VERSION_1_0)
-                        {
-                            client->close_connection = true;
-                        }
-
-                        ShHttpHeaderField *connection_field = NULL;
-                        ShHttpHeaderField *websocket_version_field = NULL;
-                        ShHttpHeaderField *websocket_key_field = NULL;
-                        ShHttpHeaderField *upgrade_field = NULL;
-
-                        for (usize j = 0; j < sh_array_count(request.header_fields); j += 1)
-                        {
-                            ShHttpHeaderField *header_field = request.header_fields + j;
-
-                            if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Connection")))
+                            if (request.protocol_version == SH_HTTP_PROTOCOL_VERSION_1_1)
                             {
-                                connection_field = header_field;
+                                client->close_connection = false;
                             }
-                            else if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Sec-WebSocket-Version")))
+                            else if (request.protocol_version == SH_HTTP_PROTOCOL_VERSION_1_0)
                             {
-                                websocket_version_field = header_field;
+                                client->close_connection = true;
                             }
-                            else if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Sec-WebSocket-Key")))
-                            {
-                                websocket_key_field = header_field;
-                            }
-                            else if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Upgrade")))
-                            {
-                                upgrade_field = header_field;
-                            }
-                        }
 
-                        if (connection_field)
-                        {
-                            ShString value = connection_field->value;
+                            ShHttpHeaderField *connection_field = NULL;
+                            ShHttpHeaderField *websocket_version_field = NULL;
+                            ShHttpHeaderField *websocket_key_field = NULL;
+                            ShHttpHeaderField *upgrade_field = NULL;
 
-                            while (value.count)
+                            for (usize j = 0; j < sh_array_count(request.header_fields); j += 1)
                             {
-                                ShString val = sh_string_trim(sh_string_split_left_on_char(&value, ','));
+                                ShHttpHeaderField *header_field = request.header_fields + j;
 
-                                if (sh_string_equal(val, ShStringLiteral("close")))
+                                if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Connection")))
                                 {
-                                    client->close_connection = true;
+                                    connection_field = header_field;
                                 }
-                                else if (sh_string_equal(val, ShStringLiteral("keep-alive")))
+                                else if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Sec-WebSocket-Version")))
                                 {
-                                    client->close_connection = false;
+                                    websocket_version_field = header_field;
                                 }
-                                else if (sh_string_equal(val, ShStringLiteral("Upgrade")))
+                                else if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Sec-WebSocket-Key")))
                                 {
-                                    // TODO: has to be GET and >=HTTP/1.1
-                                    if (websocket_version_field && sh_string_equal(websocket_version_field->value, ShStringLiteral("13")) &&
-                                        upgrade_field && sh_string_equal(upgrade_field->value, ShStringLiteral("websocket")) && websocket_key_field)
+                                    websocket_key_field = header_field;
+                                }
+                                else if (sh_string_equal_ascii_case_insensitive(header_field->name, ShStringLiteral("Upgrade")))
+                                {
+                                    upgrade_field = header_field;
+                                }
+                            }
+
+                            if (connection_field)
+                            {
+                                ShString value = connection_field->value;
+
+                                while (value.count)
+                                {
+                                    ShString val = sh_string_trim(sh_string_split_left_on_char(&value, ','));
+
+                                    if (sh_string_equal(val, ShStringLiteral("close")))
                                     {
-                                        ShString websocket_key = websocket_key_field->value;
-                                        ShString websocket_magic = ShStringLiteral("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+                                        client->close_connection = true;
+                                    }
+                                    else if (sh_string_equal(val, ShStringLiteral("keep-alive")))
+                                    {
+                                        client->close_connection = false;
+                                    }
+                                    else if (sh_string_equal(val, ShStringLiteral("Upgrade")))
+                                    {
+                                        // TODO: has to be GET and >=HTTP/1.1
+                                        if (websocket_version_field && sh_string_equal(websocket_version_field->value, ShStringLiteral("13")) &&
+                                            upgrade_field && sh_string_equal(upgrade_field->value, ShStringLiteral("websocket")) && websocket_key_field)
+                                        {
+                                            ShString websocket_key = websocket_key_field->value;
+                                            ShString websocket_magic = ShStringLiteral("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
 
-                                        ShString websocket_concat = sh_string_concat(thread_context, temp_memory.allocator, websocket_key, websocket_magic);
-                                        ShSha1 websocket_sha1 = sh_hash_sha1(websocket_concat.count, websocket_concat.data);
-                                        ShString websocket_accept = sh_base64_encode(temp_memory.allocator, ShArrayCount(websocket_sha1.hash), websocket_sha1.hash);
+                                            ShString websocket_concat = sh_string_concat(thread_context, temp_memory.allocator, websocket_key, websocket_magic);
+                                            ShSha1 websocket_sha1 = sh_hash_sha1(websocket_concat.count, websocket_concat.data);
+                                            ShString websocket_accept = sh_base64_encode(temp_memory.allocator, ShArrayCount(websocket_sha1.hash), websocket_sha1.hash);
 
-                                        sh_string_builder_append_string(&client->output_builder, ShStringLiteral("HTTP/1.1 101 Switching Protocols\r\n"));
-                                        sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Upgrade: websocket\r\n"));
-                                        sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Connection: Upgrade\r\n"));
-                                        sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Sec-WebSocket-Accept: "));
-                                        sh_string_builder_append_string(&client->output_builder, websocket_accept);
-                                        sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
-                                        sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
+                                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("HTTP/1.1 101 Switching Protocols\r\n"));
+                                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Upgrade: websocket\r\n"));
+                                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Connection: Upgrade\r\n"));
+                                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Sec-WebSocket-Accept: "));
+                                            sh_string_builder_append_string(&client->output_builder, websocket_accept);
+                                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
+                                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
 
-                                        client->is_websocket = true;
+                                            client->is_websocket = true;
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        if ((sh_string_builder_get_size(&client->output_builder) == 0) &&
-                            http_server->handle_request)
+                            if ((sh_string_builder_get_size(&client->output_builder) == 0) &&
+                                http_server->handle_request)
+                            {
+                                http_server->handle_request(thread_context, http_server->user_data, request, &client->output_builder);
+                            }
+
+                            if (sh_string_builder_get_size(&client->output_builder) == 0)
+                            {
+                                ShString body = ShStringLiteral(
+                                    "<!doctype html>\n"
+                                    "<html>\n"
+                                    "<head>\n"
+                                    "  <title>500 Internal Server Error</title>\n"
+                                    "</head>\n"
+                                    "<body>\n"
+                                    "  <h1>500 Internal Server Error</h1>\n"
+                                    "  <p>There was no response generated. Maybe there is no callback registered for handling requests.</p>\n"
+                                    "</body>\n"
+                                    "</html>\n"
+                                );
+
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("HTTP/1.1 500 Internal Server Error\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Server: ShHttpServer\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Content-Type: text/html; charset=utf-8\r\n"));
+                                sh_string_builder_append_formated(&client->output_builder, ShStringLiteral("Content-Length: %zu\r\n"), body.count);
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, body);
+                            }
+
+                            client->is_waiting_for_request = false;
+                            sh_copy_memory(client->input_buffer.data, client->input_buffer.data + request_size, client->input_buffer.count - request_size);
+                            client->input_buffer.count -= request_size;
+                        } break;
+
+                        case SH_HTTP_PARSE_RESULT_HEADER_INCOMPLETE:
                         {
-                            http_server->handle_request(thread_context, http_server->user_data, request, &client->output_builder);
-                        }
+                            if (client->input_buffer.count == INPUT_BUFFER_SIZE)
+                            {
+                                ShString body = ShStringLiteral(
+                                    "<!doctype html>\n"
+                                    "<html>\n"
+                                    "<head>\n"
+                                    "  <title>431 Request Header Fields Too Large</title>\n"
+                                    "</head>\n"
+                                    "<body>\n"
+                                    "  <h1>431 Request Header Fields Too Large</h1>\n"
+                                    "</body>\n"
+                                    "</html>\n"
+                                );
 
-                        if (sh_string_builder_get_size(&client->output_builder) == 0)
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("HTTP/1.1 431 Request Header Fields Too Large\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Server: ShHttpServer\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Content-Type: text/html; charset=utf-8\r\n"));
+                                sh_string_builder_append_formated(&client->output_builder, ShStringLiteral("Content-Length: %zu\r\n"), body.count);
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, body);
+
+                                client->is_waiting_for_request = false;
+                                client->input_buffer.count = 0;
+                            }
+                        } break;
+
+                        case SH_HTTP_PARSE_RESULT_BODY_INCOMPLETE:
+                        {
+                            if (client->input_buffer.count == INPUT_BUFFER_SIZE)
+                            {
+                                ShString body = ShStringLiteral(
+                                    "<!doctype html>\n"
+                                    "<html>\n"
+                                    "<head>\n"
+                                    "  <title>413 Content Too Large</title>\n"
+                                    "</head>\n"
+                                    "<body>\n"
+                                    "  <h1>413 Content Too Large</h1>\n"
+                                    "</body>\n"
+                                    "</html>\n"
+                                );
+
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("HTTP/1.1 413 Content Too Large\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Server: ShHttpServer\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Content-Type: text/html; charset=utf-8\r\n"));
+                                sh_string_builder_append_formated(&client->output_builder, ShStringLiteral("Content-Length: %zu\r\n"), body.count);
+                                sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
+                                sh_string_builder_append_string(&client->output_builder, body);
+
+                                client->is_waiting_for_request = false;
+                                client->input_buffer.count = 0;
+                            }
+                        } break;
+
+                        case SH_HTTP_PARSE_RESULT_INVALID:
                         {
                             ShString body = ShStringLiteral(
                                 "<!doctype html>\n"
                                 "<html>\n"
                                 "<head>\n"
-                                "  <title>500 Internal Server Error</title>\n"
+                                "  <title>400 Bad Request</title>\n"
                                 "</head>\n"
                                 "<body>\n"
-                                "  <h1>500 Internal Server Error</h1>\n"
-                                "  <p>There was no response generated. Maybe there is no callback registered for handling requests.</p>\n"
+                                "  <h1>400 Bad Request</h1>\n"
                                 "</body>\n"
                                 "</html>\n"
                             );
 
-                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("HTTP/1.1 500 Internal Server Error\r\n"));
+                            sh_string_builder_append_string(&client->output_builder, ShStringLiteral("HTTP/1.1 400 Bad Request\r\n"));
                             sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Server: ShHttpServer\r\n"));
                             sh_string_builder_append_string(&client->output_builder, ShStringLiteral("Content-Type: text/html; charset=utf-8\r\n"));
                             sh_string_builder_append_formated(&client->output_builder, ShStringLiteral("Content-Length: %zu\r\n"), body.count);
                             sh_string_builder_append_string(&client->output_builder, ShStringLiteral("\r\n"));
                             sh_string_builder_append_string(&client->output_builder, body);
-                        }
-                    }
 
-                    client->is_waiting_for_request = false;
-                    client->input_buffer.count = 0;
+                            client->is_waiting_for_request = false;
+                            client->input_buffer.count = 0;
+                        } break;
+                    }
                 }
             }
             else if (sockets[i + 1].revents & POLLOUT)
@@ -543,10 +641,17 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
     sh_end_temporary_memory(temp_memory);
 }
 
-SH_HTTP_SERVER_DEF bool
-sh_http_parse_request(ShHttpRequest *request, ShString request_string)
+SH_HTTP_SERVER_DEF ShHttpParseResult
+sh_http_parse_request(ShHttpRequest *request, ShString request_string, usize *request_size)
 {
-    ShString request_line = sh_string_split_left(&request_string, ShStringLiteral("\r\n"));
+    ShString at = request_string;
+
+    ShString request_line = sh_string_split_left(&at, ShStringLiteral("\r\n"));
+
+    if ((request_line.data + request_line.count) == at.data)
+    {
+        return SH_HTTP_PARSE_RESULT_HEADER_INCOMPLETE;
+    }
 
     ShString request_method = sh_string_split_left_on_char(&request_line, ' ');
     ShString request_uri = sh_string_split_left_on_char(&request_line, ' ');
@@ -593,8 +698,7 @@ sh_http_parse_request(ShHttpRequest *request, ShString request_string)
     }
     else
     {
-        // TODO: send error response
-        return false;
+        return SH_HTTP_PARSE_RESULT_INVALID;
     }
 
     request->protocol_version = SH_HTTP_PROTOCOL_VERSION_1_1;
@@ -609,13 +713,19 @@ sh_http_parse_request(ShHttpRequest *request, ShString request_string)
     }
     else
     {
-        // TODO: send error response
-        return false;
+        return SH_HTTP_PARSE_RESULT_INVALID;
     }
+
+    usize content_length = 0;
 
     for (;;)
     {
-        ShString header_field = sh_string_split_left(&request_string, ShStringLiteral("\r\n"));
+        ShString header_field = sh_string_split_left(&at, ShStringLiteral("\r\n"));
+
+        if ((header_field.data + header_field.count) == at.data)
+        {
+            return SH_HTTP_PARSE_RESULT_HEADER_INCOMPLETE;
+        }
 
         if (header_field.count == 0)
         {
@@ -635,11 +745,29 @@ sh_http_parse_request(ShHttpRequest *request, ShString request_string)
 
         field->name = field_name;
         field->value = field_value;
+
+        if (sh_string_equal_ascii_case_insensitive(field_name, ShStringLiteral("Content-Length")))
+        {
+            int64_t value;
+
+            if (sh_parse_integer(&field_value, &value) && (value > 0))
+            {
+                content_length = (usize) value;
+            }
+        }
     }
 
-    request->body = request_string;
+    if (at.count < content_length)
+    {
+        return SH_HTTP_PARSE_RESULT_BODY_INCOMPLETE;
+    }
 
-    return true;
+    request->body.count = content_length;
+    request->body.data = at.data;
+
+    *request_size = (request->body.data + request->body.count) - request_string.data;
+
+    return SH_HTTP_PARSE_RESULT_COMPLETE;
 }
 
 SH_HTTP_SERVER_DEF void
