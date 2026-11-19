@@ -480,7 +480,7 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
                 {
                     ShStringBuffer *buffer = client->output_builder.first_buffer;
 
-                    ssize_t bytes_written = write(client->socket, buffer->data + client->output_cursor, buffer->occupied + client->output_cursor);
+                    ssize_t bytes_written = write(client->socket, buffer->data + client->output_cursor, buffer->occupied - client->output_cursor);
 
                     if (bytes_written < 0)
                     {
