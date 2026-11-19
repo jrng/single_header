@@ -275,6 +275,7 @@ SH_BASE_DEF void sh_thread_context_destroy(ShThreadContext *thread_context);
 SH_BASE_DEF ShTemporaryMemory sh_begin_temporary_memory(ShThreadContext *thread_context, usize conflict_count, ShAllocator *conflicts);
 SH_BASE_DEF void sh_end_temporary_memory(ShTemporaryMemory temporary_memory);
 
+SH_BASE_DEF void sh_copy_memory(void *dst, void *src, usize size);
 SH_BASE_DEF ShString sh_copy_string(ShAllocator allocator, ShString str);
 SH_BASE_DEF char *sh_string_to_c_string(ShAllocator allocator, ShString str);
 
@@ -382,10 +383,7 @@ sh_arena_realloc(ShArena *arena, void *ptr, usize old_size, usize size)
 
         if (result)
         {
-            uint8_t *dst = (uint8_t *) result;
-            uint8_t *src = (uint8_t *) ptr;
-
-            while (old_size--) *dst++ = *src++;
+            sh_copy_memory(result, ptr, old_size);
         }
     }
 
@@ -562,6 +560,38 @@ sh_end_temporary_memory(ShTemporaryMemory temporary_memory)
     ShArena *arena = (ShArena *) temporary_memory.allocator.data;
     assert(arena->occupied >= temporary_memory.saved_occupied);
     arena->occupied = temporary_memory.saved_occupied;
+}
+
+SH_BASE_DEF void
+sh_copy_memory(void *dst, void *src, usize size)
+{
+    if (dst < src)
+    {
+        uint64_t *src64 = (uint64_t *) src;
+        uint64_t *dst64 = (uint64_t *) dst;
+
+        while (size >= 32)
+        {
+            dst64[0] = src64[0];
+            dst64[1] = src64[1];
+            dst64[2] = src64[2];
+            dst64[3] = src64[3];
+            src64 += 4;
+            dst64 += 4;
+            size -= 32;
+        }
+
+        uint8_t *src8 = (uint8_t *) src64;
+        uint8_t *dst8 = (uint8_t *) dst64;
+
+        while (size--) *dst8++ = *src8++;
+    }
+    else if (dst > src)
+    {
+        uint8_t *src8 = (uint8_t *) src + size;
+        uint8_t *dst8 = (uint8_t *) dst + size;
+        while (size--) *--dst8 = *--src8;
+    }
 }
 
 SH_BASE_DEF ShString
