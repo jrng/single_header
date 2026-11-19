@@ -1266,9 +1266,13 @@ sh_json_free_node(ShAllocator allocator, ShJsonNode *node)
 {
     if ((node->type == SH_JSON_VALUE_TYPE_ARRAY) || (node->type == SH_JSON_VALUE_TYPE_OBJECT))
     {
-        ShDListForEach(ShList, child, &node->value.children)
+        ShList *child = node->value.children.next;
+
+        while (child != &node->value.children)
         {
+            ShList *next_child = child->next;
             sh_json_free_node(allocator, ShContainerOf(child, ShJsonNode, list));
+            child = next_child;
         }
     }
 
