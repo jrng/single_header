@@ -297,7 +297,14 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
 
             if (client_socket >= 0)
             {
+#    if defined(SO_NOSIGPIPE) && !defined(MSG_NOSIGNAL)
+                int option_value = 1;
+#    endif
+
                 if (_sh_http_server_set_socket_non_blocking(client_socket) &&
+#    if defined(SO_NOSIGPIPE) && !defined(MSG_NOSIGNAL)
+                    !setsockopt(client_socket, SOL_SOCKET, SO_NOSIGPIPE, &option_value, sizeof(option_value)) &&
+#    endif
                     (http_server->client_count < http_server->max_client_count))
                 {
                     uint16_t client_index = http_server->client_count;
@@ -331,12 +338,19 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
 
                 for (;;)
                 {
+                    if (client->input_buffer.count == INPUT_BUFFER_SIZE)
+                    {
+                        break;
+                    }
+
                     ssize_t bytes_read = read(client->socket, client->input_buffer.data + client->input_buffer.count, INPUT_BUFFER_SIZE - client->input_buffer.count);
 
                     if (bytes_read < 0)
                     {
-                        if (errno != EAGAIN)
+                        if ((errno != EAGAIN) && (errno != EWOULDBLOCK))
                         {
+                            close(client->socket);
+                            *sh_array_append(clients_to_delete) = i;
                             handle_input_data = false;
                         }
 
@@ -578,13 +592,18 @@ sh_http_server_iterate(ShThreadContext *thread_context, ShHttpServer *http_serve
                 {
                     ShStringBuffer *buffer = client->output_builder.first_buffer;
 
-                    ssize_t bytes_written = write(client->socket, buffer->data + client->output_cursor, buffer->occupied - client->output_cursor);
+#    if defined(MSG_NOSIGNAL)
+                    ssize_t bytes_written = send(client->socket, buffer->data + client->output_cursor, buffer->occupied - client->output_cursor, MSG_NOSIGNAL);
+#    else
+                    ssize_t bytes_written = send(client->socket, buffer->data + client->output_cursor, buffer->occupied - client->output_cursor, 0);
+#    endif
 
                     if (bytes_written < 0)
                     {
-                        if (errno == EWOULDBLOCK)
+                        if ((errno != EAGAIN) && (errno != EWOULDBLOCK))
                         {
-                            // TODO:
+                            close(client->socket);
+                            *sh_array_append(clients_to_delete) = i;
                         }
 
                         break;
