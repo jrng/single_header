@@ -769,10 +769,12 @@ sh_http_parse_request(ShHttpRequest *request, ShString request_string, usize *re
         {
             int64_t value;
 
-            if (sh_parse_integer(&field_value, &value) && (value > 0))
+            if (!sh_parse_integer(&field_value, &value) || (value < 0) || (field_value.count != 0))
             {
-                content_length = (usize) value;
+                return SH_HTTP_PARSE_RESULT_INVALID;
             }
+
+            content_length = (usize) value;
         }
     }
 
