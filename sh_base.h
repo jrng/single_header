@@ -1127,6 +1127,11 @@ sh_parse_integer(ShString *str, int64_t *value)
 
     while ((index < str->count) && (str->data[index] >= '0') && (str->data[index] <= '9'))
     {
+        if (*value > ((INT64_MAX - (str->data[index] - '0')) / 10))
+        {
+            return false;
+        }
+
         *value = (10 * *value) + (str->data[index] - '0');
         index += 1;
     }
