@@ -567,23 +567,8 @@ sh_copy_memory(void *dst, void *src, usize size)
 {
     if (dst < src)
     {
-        uint64_t *src64 = (uint64_t *) src;
-        uint64_t *dst64 = (uint64_t *) dst;
-
-        while (size >= 32)
-        {
-            dst64[0] = src64[0];
-            dst64[1] = src64[1];
-            dst64[2] = src64[2];
-            dst64[3] = src64[3];
-            src64 += 4;
-            dst64 += 4;
-            size -= 32;
-        }
-
-        uint8_t *src8 = (uint8_t *) src64;
-        uint8_t *dst8 = (uint8_t *) dst64;
-
+        uint8_t *src8 = (uint8_t *) src;
+        uint8_t *dst8 = (uint8_t *) dst;
         while (size--) *dst8++ = *src8++;
     }
     else if (dst > src)
