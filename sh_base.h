@@ -68,6 +68,12 @@ typedef size_t usize;
 #  define __ShArgCount(x) x
 #  define _ShArgCount(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, n, ...) n
 
+#  ifdef __cplusplus
+#    define ShCLiteral(type) type
+#  else
+#    define ShCLiteral(type) (type)
+#  endif
+
 typedef struct ShList ShList;
 
 struct ShList
@@ -124,21 +130,13 @@ typedef struct
 #  define ShStringFmt ".*s"
 #  define ShStringArg(str) (int) (str).count, (str).data
 
+#  define ShStringEmpty (ShCLiteral(ShString) { 0, NULL })
+#  define ShMakeString(count, ptr) (ShCLiteral(ShString) { (count), (uint8_t *) (ptr) })
+#  define ShStringLiteral(str) (ShCLiteral(ShString) { sizeof(str) - 1, (uint8_t *) (str) })
 #  define ShStringConstant(str) { sizeof(str) - 1, (uint8_t *) (str) }
+#  define ShCString(str) (ShCLiteral(ShString) { sh_c_string_get_length(str), (uint8_t *) (str) })
 
-#  ifdef __cplusplus
-#    define ShStringEmpty ShString {}
-#    define ShStringLiteral(str) (ShString { sizeof(str) - 1, (uint8_t *) (str) })
-#    define ShCString(str) (ShString { sh_c_string_get_length(str), (uint8_t *) (str) })
-#    define ShMakeString(count, ptr) (ShString { (count), (uint8_t *) (ptr) })
-#    define ShMakeColor(r, g, b, a) (ShColor { (r), (g), (b), (a) })
-#  else
-#    define ShStringEmpty ((ShString) { 0, NULL })
-#    define ShStringLiteral(str) ((ShString) { sizeof(str) - 1, (uint8_t *) (str) })
-#    define ShCString(str) ((ShString) { sh_c_string_get_length(str), (uint8_t *) (str) })
-#    define ShMakeString(count, ptr) ((ShString) { (count), (uint8_t *) (ptr) })
-#    define ShMakeColor(r, g, b, a) ((ShColor) { (r), (g), (b), (a) })
-#  endif
+#  define ShMakeColor(r, g, b, a) (ShCLiteral(ShColor) { (r), (g), (b), (a) })
 
 typedef struct
 {
