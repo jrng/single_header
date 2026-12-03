@@ -50,6 +50,7 @@ typedef struct
 } ShFileInformation;
 
 SH_PLATFORM_DEF ShString sh_get_environment_variable(ShThreadContext *thread_context, ShAllocator allocator, ShString variable_name, ShString fallback);
+SH_PLATFORM_DEF ShString sh_get_current_working_directory(ShThreadContext *thread_context, ShAllocator allocator);
 
 SH_PLATFORM_DEF bool sh_get_file_information(ShThreadContext *thread_context, ShString filename, ShFileInformation *information);
 
@@ -102,6 +103,38 @@ sh_get_environment_variable(ShThreadContext *thread_context, ShAllocator allocat
 
     sh_end_temporary_memory(temp_memory);
 #  endif
+
+    return result;
+}
+
+SH_PLATFORM_DEF ShString
+sh_get_current_working_directory(ShThreadContext *thread_context, ShAllocator allocator)
+{
+    ShString result = ShStringEmpty;
+
+    ShTemporaryMemory temp_memory = sh_begin_temporary_memory(thread_context, 1, &allocator);
+
+#  if SH_PLATFORM_WINDOWS
+    DWORD buffer_size = ShKiB(1);
+    LPWSTR buffer = sh_alloc_array(temp_memory.allocator, WCHAR, buffer_size);
+
+    DWORD count = GetCurrentDirectoryW(buffer_size, buffer);
+
+    if (count)
+    {
+        result = sh_string_utf16le_to_utf8(allocator, ShMakeString(count, buffer));
+    }
+#  elif SH_PLATFORM_UNIX
+    size_t buffer_size = ShKiB(1);
+    char *buffer = sh_alloc_array(temp_memory.allocator, char, buffer_size);
+
+    if (getcwd(buffer, buffer_size))
+    {
+        result = sh_copy_string(allocator, ShCString(buffer));
+    }
+#  endif
+
+    sh_end_temporary_memory(temp_memory);
 
     return result;
 }
