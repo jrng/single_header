@@ -301,6 +301,8 @@ SH_BASE_DEF ShString sh_string_ascii_to_upper(ShAllocator allocator, ShString st
 
 SH_BASE_DEF bool sh_parse_integer(ShString *str, int64_t *value);
 
+SH_BASE_DEF bool sh_path_is_absolute(ShString path);
+
 SH_BASE_DEF usize sh_c_string_get_length(const char *str);
 
 SH_BASE_DEF bool sh_unicode_is_digit(uint32_t codepoint);
@@ -1128,6 +1130,26 @@ sh_parse_integer(ShString *str, int64_t *value)
     str->data  += index;
 
     return true;
+}
+
+SH_BASE_DEF bool
+sh_path_is_absolute(ShString path)
+{
+    if (sh_string_starts_with(path, ShStringLiteral("/")))
+    {
+        return true;
+    }
+
+    if ((path.count >= 3) &&
+        (path.data[1] == ':') &&
+        (((path.data[0] >= 'a') && (path.data[0] <= 'z')) ||
+         ((path.data[0] >= 'A') && (path.data[0] <= 'Z'))) &&
+        ((path.data[2] == '\\') || (path.data[2] == '/')))
+    {
+        return true;
+    }
+
+    return false;
 }
 
 SH_BASE_DEF usize
