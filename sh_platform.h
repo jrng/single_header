@@ -62,6 +62,8 @@ SH_PLATFORM_DEF bool sh_create_directory(ShThreadContext *thread_context, ShStri
 SH_PLATFORM_DEF bool sh_read_entire_file(ShThreadContext *thread_context, ShAllocator allocator, ShString filename, ShString *content);
 SH_PLATFORM_DEF bool sh_write_entire_file(ShThreadContext *thread_context, ShString filename, ShStringBuilder *content);
 
+SH_PLATFORM_DEF ShString sh_get_real_path(ShThreadContext *thread_context, ShAllocator allocator, ShString path);
+
 #endif // __SH_PLATFORM_INCLUDE__
 
 #ifdef SH_PLATFORM_IMPLEMENTATION
@@ -548,6 +550,59 @@ sh_write_entire_file(ShThreadContext *thread_context, ShString filename, ShStrin
 #  else
     return false;
 #  endif
+}
+
+SH_PLATFORM_DEF ShString
+sh_get_real_path(ShThreadContext *thread_context, ShAllocator allocator, ShString path)
+{
+    ShString result = ShStringEmpty;
+
+    if (sh_string_equal(path, ShStringLiteral("~")) ||
+        sh_string_starts_with(path, ShStringLiteral("~/")) ||
+        sh_string_starts_with(path, ShStringLiteral("~\\")))
+    {
+        ShTemporaryMemory temp_memory = sh_begin_temporary_memory(thread_context, 1, &allocator);
+
+        ShString home_directory;
+
+#  if SH_PLATFORM_WINDOWS
+        home_directory = sh_get_environment_variable(thread_context, temp_memory.allocator, ShStringLiteral("USERPROFILE"), ShStringEmpty);
+
+        if (!home_directory.count)
+#  endif
+        {
+            home_directory = sh_get_environment_variable(thread_context, temp_memory.allocator, ShStringLiteral("HOME"), ShStringEmpty);
+        }
+
+        if (home_directory.count)
+        {
+            path.count -= 1;
+            path.data  += 1;
+
+            result = sh_string_path_concat(thread_context, allocator, home_directory, path);
+        }
+
+        sh_end_temporary_memory(temp_memory);
+    }
+    else if (!sh_path_is_absolute(path))
+    {
+        ShTemporaryMemory temp_memory = sh_begin_temporary_memory(thread_context, 1, &allocator);
+
+        ShString working_directory = sh_get_current_working_directory(thread_context, temp_memory.allocator);
+
+        result = sh_string_path_concat(thread_context, allocator, working_directory, path);
+
+        sh_end_temporary_memory(temp_memory);
+    }
+    else
+    {
+        result = sh_copy_string(allocator, path);
+    }
+
+    // TODO: use realpath to resolve symbolic links
+    // TODO: normalize path
+
+    return result;
 }
 
 #endif // SH_PLATFORM_IMPLEMENTATION
