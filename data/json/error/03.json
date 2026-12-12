@@ -1,0 +1,10 @@
+{ 
+/* OUTER start
+  /* NESTED block comments are not supported.
+      OUTER block comment will end here --> */
+  OUTER end
+*/
+    "name": "John Doe",
+    "age": 30
+}
+
