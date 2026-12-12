@@ -266,12 +266,58 @@ _sh_json_matches(ShJsonParser *parser, uint8_t c)
 static inline void
 _sh_json_skip_whitespaces(ShJsonParser *parser)
 {
+    // NOTE: json does not define what a line is and when it ends.
+    // We look for '\n' as the new line character, which catches '\n' and '\r\n' but not '\r'.
     while (parser->index < parser->input.count)
     {
         uint8_t c = parser->input.data[parser->index];
 
         if ((c != ' ') && (c != '\n') && (c != '\r') && (c != '\t'))
         {
+            if ((c == '/') && ((parser->index + 1) < parser->input.count))
+            {
+                if ((parser->flags & SH_JSON_FLAG_ALLOW_SINGLE_LINE_COMMENTS) &&
+                    (parser->input.data[parser->index + 1] == '/'))
+                {
+                    parser->index += 2;
+
+                    while (parser->index < parser->input.count)
+                    {
+                        c = parser->input.data[parser->index];
+                        parser->index += 1;
+
+                        if (c == '\n')
+                        {
+                            parser->line += 1;
+                            break;
+                        }
+                    }
+
+                    continue;
+                }
+                else if ((parser->flags & SH_JSON_FLAG_ALLOW_MULTI_LINE_COMMENTS) &&
+                         (parser->input.data[parser->index + 1] == '*'))
+                {
+                    parser->index += 2;
+
+                    while ((parser->index + 1) < parser->input.count)
+                    {
+                        c = parser->input.data[parser->index];
+                        parser->index += 1;
+
+                        if ((c == '*') && (parser->input.data[parser->index] == '/'))
+                        {
+                            parser->index += 1;
+                            break;
+                        }
+
+                        if (c == '\n')  parser->line += 1;
+                    }
+
+                    continue;
+                }
+            }
+
             break;
         }
 
