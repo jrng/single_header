@@ -149,22 +149,22 @@ int main(void)
 
             if (standard)
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with standard parser:  succeeded -> ERROR should have failed\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with standard parser:  succeeded -> ERROR should have failed\n", ShStringArg(filename));
             }
             else
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with standard parser:  failed    -> OK\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with standard parser:  failed    -> OK\n", ShStringArg(filename));
             }
 
             ShJsonNode *jsonc = sh_json_parse(temp_memory.allocator, json_str, SH_JSON_FLAG_SPEC_JSONC | SH_JSON_FLAG_DONT_FREE_NODES_ON_FAILURE);
 
             if (jsonc)
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with jsonc parser:     succeeded -> OK\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with jsonc parser:     succeeded -> OK\n", ShStringArg(filename));
             }
             else
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with jsonc parser:     failed    -> ERROR should have succeeded\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with jsonc parser:     failed    -> ERROR should have succeeded\n", ShStringArg(filename));
             }
         }
         else
@@ -195,22 +195,22 @@ int main(void)
 
             if (standard)
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with standard parser:  succeeded -> ERROR should have failed\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with standard parser:  succeeded -> ERROR should have failed\n", ShStringArg(filename));
             }
             else
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with standard parser:  failed    -> OK\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with standard parser:  failed    -> OK\n", ShStringArg(filename));
             }
 
             ShJsonNode *jsonc = sh_json_parse(temp_memory.allocator, json_str, SH_JSON_FLAG_SPEC_JSONC | SH_JSON_FLAG_DONT_FREE_NODES_ON_FAILURE);
 
             if (jsonc)
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with jsonc parser:     succeeded -> ERROR should have failed\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with jsonc parser:     succeeded -> ERROR should have failed\n", ShStringArg(filename));
             }
             else
             {
-                fprintf(stderr, "  '%" ShStringFmt "' with jsonc parser:     failed    -> OK\n", ShStringArg(filename));
+                fprintf(stderr, "  '%" ShStringFmt "'    with jsonc parser:     failed    -> OK\n", ShStringArg(filename));
             }
         }
         else
