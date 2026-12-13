@@ -41,7 +41,7 @@ typedef enum
 {
     SH_JSON_FLAG_ALLOW_SINGLE_LINE_COMMENTS = (1 << 0),
     SH_JSON_FLAG_ALLOW_MULTI_LINE_COMMENTS  = (1 << 1),
-    SH_JSON_FLAG_ALLOW_TRAILING_COMMAS      = (1 << 2),
+    SH_JSON_FLAG_ALLOW_TRAILING_COMMA       = (1 << 2),
 
     // If parsing fails don't free all nodes that were already created.
     // This is useful if the memory allocator passed is an arena,
@@ -51,7 +51,7 @@ typedef enum
     SH_JSON_FLAG_SPEC_STANDARD              = 0,
     SH_JSON_FLAG_SPEC_JSONC                 = SH_JSON_FLAG_ALLOW_SINGLE_LINE_COMMENTS |
                                               SH_JSON_FLAG_ALLOW_MULTI_LINE_COMMENTS |
-                                              SH_JSON_FLAG_ALLOW_TRAILING_COMMAS,
+                                              SH_JSON_FLAG_ALLOW_TRAILING_COMMA,
 } ShJsonFlags;
 
 typedef enum
@@ -869,24 +869,9 @@ _sh_json_parse_value(ShAllocator allocator, ShJsonParser *parser)
 
             if (!_sh_json_matches(parser, ']'))
             {
-                ShJsonNode *child = _sh_json_parse_value(allocator, parser);
-
-                if (!child)
+                for (;;)
                 {
-                    if (!(parser->flags & SH_JSON_FLAG_DONT_FREE_NODES_ON_FAILURE))
-                    {
-                        sh_json_free_node(allocator, node);
-                    }
-
-                    return NULL;
-                }
-
-                node->count += 1;
-                ShDListInsertBefore(&node->value.children, &child->list);
-
-                while (_sh_json_matches(parser, ','))
-                {
-                    child = _sh_json_parse_value(allocator, parser);
+                    ShJsonNode *child = _sh_json_parse_value(allocator, parser);
 
                     if (!child)
                     {
@@ -900,6 +885,24 @@ _sh_json_parse_value(ShAllocator allocator, ShJsonParser *parser)
 
                     node->count += 1;
                     ShDListInsertBefore(&node->value.children, &child->list);
+
+                    if (_sh_json_matches(parser, ','))
+                    {
+                        if (parser->flags & SH_JSON_FLAG_ALLOW_TRAILING_COMMA)
+                        {
+                            _sh_json_skip_whitespaces(parser);
+
+                            if ((parser->index < parser->input.count) &&
+                                (parser->input.data[parser->index] == ']'))
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        break;
+                    }
                 }
 
                 if (!_sh_json_matches(parser, ']'))
@@ -927,60 +930,12 @@ _sh_json_parse_value(ShAllocator allocator, ShJsonParser *parser)
 
             if (!_sh_json_matches(parser, '}'))
             {
-                _sh_json_skip_whitespaces(parser);
-
-                ShString name;
-                bool name_needs_escaping;
-
-                if (!_sh_json_parse_string(parser, &name, &name_needs_escaping))
-                {
-                    if (!(parser->flags & SH_JSON_FLAG_DONT_FREE_NODES_ON_FAILURE))
-                    {
-                        sh_json_free_node(allocator, node);
-                    }
-
-                    return NULL;
-                }
-
-                _sh_json_skip_whitespaces(parser);
-
-                if (!_sh_json_matches(parser, ':'))
-                {
-                    fprintf(stderr, "line %u: error: expected ':' after object member name.\n", parser->line);
-
-                    if (!(parser->flags & SH_JSON_FLAG_DONT_FREE_NODES_ON_FAILURE))
-                    {
-                        sh_json_free_node(allocator, node);
-                    }
-
-                    return NULL;
-                }
-
-                ShJsonNode *child = _sh_json_parse_value(allocator, parser);
-
-                if (!child)
-                {
-                    if (!(parser->flags & SH_JSON_FLAG_DONT_FREE_NODES_ON_FAILURE))
-                    {
-                        sh_json_free_node(allocator, node);
-                    }
-
-                    return NULL;
-                }
-
-                child->name = name;
-
-                if (name_needs_escaping)
-                {
-                    child->flags |= SH_JSON_NODE_FLAG_NAME_NEEDS_ESCAPING;
-                }
-
-                node->count += 1;
-                ShDListInsertBefore(&node->value.children, &child->list);
-
-                while (_sh_json_matches(parser, ','))
+                for (;;)
                 {
                     _sh_json_skip_whitespaces(parser);
+
+                    ShString name;
+                    bool name_needs_escaping;
 
                     if (!_sh_json_parse_string(parser, &name, &name_needs_escaping))
                     {
@@ -1006,7 +961,7 @@ _sh_json_parse_value(ShAllocator allocator, ShJsonParser *parser)
                         return NULL;
                     }
 
-                    child = _sh_json_parse_value(allocator, parser);
+                    ShJsonNode *child = _sh_json_parse_value(allocator, parser);
 
                     if (!child)
                     {
@@ -1027,6 +982,24 @@ _sh_json_parse_value(ShAllocator allocator, ShJsonParser *parser)
 
                     node->count += 1;
                     ShDListInsertBefore(&node->value.children, &child->list);
+
+                    if (_sh_json_matches(parser, ','))
+                    {
+                        if (parser->flags & SH_JSON_FLAG_ALLOW_TRAILING_COMMA)
+                        {
+                            _sh_json_skip_whitespaces(parser);
+
+                            if ((parser->index < parser->input.count) &&
+                                (parser->input.data[parser->index] == '}'))
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        break;
+                    }
                 }
 
                 if (!_sh_json_matches(parser, '}'))
